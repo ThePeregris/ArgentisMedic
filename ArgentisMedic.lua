@@ -1,8 +1,8 @@
 -- [[ Argentis |cffff0000Medic|r ]]
 -- Author:  ThePeregris
--- Version: 1.8 (Avisos de Heal/Mana agora são alertas persistentes, não UIErrorsFrame)
--- Target:  Turtle WoW (1.12 / LUA 5.0)
--- Requires: Argentis Core v1.3+
+-- Version: 2.0 (WoW:Forever - Reescrita: 1 aba Geral + 3 abas Shortcut)
+-- Target:  WoW:Forever (1.12 / LUA 5.0)
+-- Requires: Argentis Core v2.0+
 
 Argentis = Argentis or {}
 Argentis.Medic = {}
@@ -12,10 +12,8 @@ local Core = Argentis.Core
 local UI = Argentis.UI
 
 -- ==========================================
--- [0] LISTAS DE PRIORIDADE (mesma lógica do BannionNurse original)
+-- [0] LISTAS DE PRIORIDADE
 -- ==========================================
--- ATENÇÃO: nomes de itens vanilla padrão. Se o Turtle WoW tiver itens
--- customizados equivalentes, ajuste essas listas.
 local HealItems = {
     "Major Healing Potion", "Superior Healing Potion", "Greater Healing Potion",
     "Healing Potion", "Lesser Healing Potion", "Minor Healing Potion",
@@ -36,7 +34,7 @@ local BandageItems = {
 }
 
 -- ==========================================
--- [1] HELPERS DE BAG (uso de item por nome / por subtipo)
+-- [1] HELPERS DE BAG
 -- ==========================================
 local function Medic_UseItemByName(name)
     for bag = 0, 4 do
@@ -62,8 +60,6 @@ local function Medic_UseFromList(list)
     return false
 end
 
--- Comida detectada por itemSubType, não por nome fixo (mais robusto,
--- funciona com qualquer comida do servidor sem precisar de lista).
 local function Medic_UseFoodBySubtype()
     for bag = 0, 4 do
         local slots = GetContainerNumSlots(bag)
@@ -87,10 +83,6 @@ end
 -- ==========================================
 -- [2] MONITOR PASSIVO (avisos em combate)
 -- ==========================================
--- Alertas persistentes (ficam visíveis enquanto a condição for verdadeira,
--- não somem sozinhos como o UIErrorsFrame). Posicionados acima do alerta
--- de Sunder do Warrior (-150) pra não sobrepor caso os dois módulos
--- estejam ativos ao mesmo tempo.
 local HealAlert = UI.CreatePersistentAlert("|cffff2020Heal baixo - ative /agmed1!|r", 0, -100)
 local ManaAlert = UI.CreatePersistentAlert("|cff3399ffMana baixa - ative /agmed2!|r", 0, -124)
 
@@ -233,11 +225,6 @@ SLASH_AGMEDP1 = "/agmed3"; SlashCmdList["AGMEDP"] = Medic.Shortcut3_PostCombat
 -- ==========================================
 -- [3.1] BOTÃO ÚNICO (SMART BUTTON)
 -- ==========================================
--- Vanilla 1.12 não tem macro condicional ([combat]/[mod:alt]/etc — isso só
--- existe em expansões posteriores). A decisão precisa acontecer aqui no
--- Lua; a macro do jogador vira só uma linha: /agmed
---
--- Prioridade: ALT (qualquer estado) > Em combate > Fora de combate
 function Medic.SmartButton()
     if IsAltKeyDown() then
         Medic.Shortcut2_Mana()
@@ -256,6 +243,8 @@ SLASH_AGMEDBTN1 = "/agmed"; SlashCmdList["AGMEDBTN"] = Medic.SmartButton
 -- ==========================================
 -- [4] PAINEL DE CONFIGURAÇÃO ("/ag medic")
 -- ==========================================
+-- Estrutura: 1 aba Geral + 3 abas Shortcut (Heal, Mana, Recovery)
+
 local function CreateThresholdField(parent, label, x, y, getValue, setValue)
     local text = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     text:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
@@ -290,19 +279,8 @@ local function CreateThresholdField(parent, label, x, y, getValue, setValue)
     return edit
 end
 
-local function CreateToggle(parent, name, label, x, y, getValue, setValue)
-    local check = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
-    check:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-    getglobal(name.."Text"):SetText(label)
-    check:SetChecked(getValue())
-    check:SetScript("OnClick", function()
-        setValue(this:GetChecked() == 1)
-    end)
-    return check
-end
-
 local function BuildGeneralTab(content, db)
-    CreateToggle(content, "ArgentisMedic_EnabledCheck", "Módulo Ativo", 4, -4,
+    UI.CreateToggle(content, "ArgentisMedic_EnabledCheck", "Módulo Ativo", 4, -4,
         function() return db.Enabled end,
         function(v) db.Enabled = v end)
 
@@ -332,28 +310,58 @@ local function BuildGeneralTab(content, db)
     )
 end
 
-local function BuildHealTab(content, db)
-    CreateToggle(content, "ArgentisMedic_HealEnabledCheck", "Ativo", 4, -4,
+local function BuildShortcut1Tab(content, db)
+    -- Atalho 1: Heal
+    UI.CreateToggle(content, "ArgentisMedic_HealEnabledCheck", "Ativo", 4, -4,
         function() return db.Heal.Enabled end,
         function(v) db.Heal.Enabled = v end)
 
     CreateThresholdField(content, "Avisar/Usar se HP <= (%)", 4, -34,
         function() return db.Heal.Threshold end,
         function(v) db.Heal.Threshold = v end)
+
+    local info = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    info:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -60)
+    info:SetWidth(380)
+    info:SetJustifyH("LEFT")
+    info:SetText(
+        "|cffffcc00Atalho 1 - Heal|r\n\n" ..
+        "Itens utilizados (por prioridade):\n" ..
+        "Major Healing Potion > Superior > Greater > Healing > Lesser > Minor\n" ..
+        "Major Healthstone > Greater > Healthstone > Lesser > Minor\n\n" ..
+        "Comando: |cffffffff/agmed1|r\n" ..
+        "Aviso na tela quando HP <= threshold (em combate)."
+    )
 end
 
-local function BuildManaTab(content, db)
-    CreateToggle(content, "ArgentisMedic_ManaEnabledCheck", "Ativo", 4, -4,
+local function BuildShortcut2Tab(content, db)
+    -- Atalho 2: Mana
+    UI.CreateToggle(content, "ArgentisMedic_ManaEnabledCheck", "Ativo", 4, -4,
         function() return db.Mana.Enabled end,
         function(v) db.Mana.Enabled = v end)
 
     CreateThresholdField(content, "Avisar/Usar se Mana <= (%)", 4, -34,
         function() return db.Mana.Threshold end,
         function(v) db.Mana.Threshold = v end)
+
+    local info = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    info:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -60)
+    info:SetWidth(380)
+    info:SetJustifyH("LEFT")
+    info:SetText(
+        "|cffffcc00Atalho 2 - Mana|r\n\n" ..
+        "Itens utilizados (por prioridade):\n" ..
+        "Major Mana Potion > Superior > Greater > Mana > Lesser > Minor\n" ..
+        "Major Mana Citrine > Mana Citrine\n\n" ..
+        "Comando: |cffffffff/agmed2|r\n" ..
+        "Aviso na tela quando Mana <= threshold (em combate).\n" ..
+        "Só funciona para classes que usam Mana."
+    )
 end
 
-local function BuildPostTab(content, db)
-    CreateToggle(content, "ArgentisMedic_PostEnabledCheck", "Ativo", 4, -4,
+local function BuildShortcut3Tab(content, db)
+    -- Atalho 3: Recovery (pós-combate)
+    UI.CreateToggle(content, "ArgentisMedic_PostEnabledCheck", "Ativo", 4, -4,
         function() return db.Post.Enabled end,
         function(v) db.Post.Enabled = v end)
 
@@ -361,23 +369,38 @@ local function BuildPostTab(content, db)
         function() return db.Post.Threshold end,
         function(v) db.Post.Threshold = v end)
 
-    CreateToggle(content, "ArgentisMedic_PostBandageCheck", "Usar Bandagem", 4, -64,
+    UI.CreateToggle(content, "ArgentisMedic_PostBandageCheck", "Usar Bandagem", 4, -64,
         function() return db.Post.UseBandage end,
         function(v) db.Post.UseBandage = v end)
 
-    CreateToggle(content, "ArgentisMedic_PostFoodCheck", "Usar Comida", 4, -88,
+    UI.CreateToggle(content, "ArgentisMedic_PostFoodCheck", "Usar Comida", 4, -88,
         function() return db.Post.UseFood end,
         function(v) db.Post.UseFood = v end)
+
+    local info = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    info:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -112)
+    info:SetWidth(380)
+    info:SetJustifyH("LEFT")
+    info:SetText(
+        "|cffffcc00Atalho 3 - Recovery (Pós-Combate)|r\n\n" ..
+        "Itens de bandagem (por prioridade):\n" ..
+        "Heavy Runecloth > Runecloth > Heavy Mageweave > Mageweave\n" ..
+        "Heavy Silk > Silk > Heavy Wool > Wool > Linen\n\n" ..
+        "Comida: detectada automaticamente pelo subtipo 'Food & Drink'.\n\n" ..
+        "Comando: |cffffffff/agmed3|r\n" ..
+        "Só funciona FORA de combate.\n" ..
+        "Verifica debuff de bandagem antes de usar."
+    )
 end
 
 local medicPanel = nil
 local function ToggleMedicPanel()
     if not medicPanel then
         medicPanel = UI.CreatePanel("Argentis Medic", ArgentisMedDB, {
-            { title = "Geral",    build = BuildGeneralTab },
-            { title = "Heal",     build = BuildHealTab },
-            { title = "Mana",     build = BuildManaTab },
-            { title = "Recovery", build = BuildPostTab }
+            { title = "Geral",     build = BuildGeneralTab },
+            { title = "Shortcut 1", build = BuildShortcut1Tab },
+            { title = "Shortcut 2", build = BuildShortcut2Tab },
+            { title = "Shortcut 3", build = BuildShortcut3Tab }
         })
     end
     UI.TogglePanel(medicPanel)
@@ -400,6 +423,6 @@ loadFrame:SetScript("OnEvent", function()
     Core.RegisterPanelCommand("medic", ToggleMedicPanel)
     Core.RegisterModuleCommand("ArgentisMedic", "/ag medic")
 
-    DEFAULT_CHAT_FRAME:AddMessage("|cffff0000[Argentis Medic]|r v1.8 Loaded.")
+    DEFAULT_CHAT_FRAME:AddMessage("|cffff0000[Argentis Medic]|r v2.0 Loaded.")
     DEFAULT_CHAT_FRAME:AddMessage("|cffff0000[Argentis Medic]|r Configuração: |cffffffff/ag medic|r")
 end)
